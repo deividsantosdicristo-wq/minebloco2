@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <cstdio>
 
-MYMOD(net.minebloco.gtasa, MineBloco, 0.3, MineBloco)
+MYMOD(net.minebloco.gtasa, MineBloco, 0.4, MineBloco)
 NEEDGAME(com.rockstargames.gtasa)
 
 struct Vec { float x, y, z; };
@@ -64,28 +64,47 @@ static void Desenhar(const Vec& c) {
 }
 
 static void Colisao() {
+    static Vec antes;  // posicao do CJ na atualizacao anterior
+    static bool temAntes = false;
     char* ped = (char*)FindPlayerPed(-1);
+    if (!ped) { temAntes = false; return; }
     char* matriz = *(char**)(ped + 0x18);
     if (!matriz) return;
     Vec* pos = (Vec*)(matriz + 0x30);
     Vec real = FindPlayerCoors(-1);
     // so mexe se for mesmo o CJ a pe
-    if (std::fabs(pos->x - real.x) > 0.1f || std::fabs(pos->y - real.y) > 0.1f) return;
-
-    float dx = pos->x - bloco.x, dy = pos->y - bloco.y;
-    if (std::fabs(dx) >= 0.8f || std::fabs(dy) >= 0.8f) return;
-
-    float pes = pos->z - 1.0f;
-    float topo = bloco.z + 0.5f, base = bloco.z - 0.5f;
-    if (pes >= topo || pos->z + 0.8f <= base) return;
-
-    if (pes >= topo - 0.35f) {
-        pos->z = topo + 1.0f;  // fica em cima
-    } else if (std::fabs(dx) > std::fabs(dy)) {
-        pos->x = bloco.x + (dx > 0 ? 0.8f : -0.8f);
-    } else {
-        pos->y = bloco.y + (dy > 0 ? 0.8f : -0.8f);
+    if (std::fabs(pos->x - real.x) > 0.1f || std::fabs(pos->y - real.y) > 0.1f) {
+        temAntes = false;
+        return;
     }
+    if (!temAntes) { antes = *pos; temAntes = true; }
+
+    const float L = 0.85f;  // metade do bloco + largura do CJ
+    float topo = bloco.z + 0.5f, base = bloco.z - 0.5f;
+    float dx = pos->x - bloco.x, dy = pos->y - bloco.y;
+
+    if (std::fabs(dx) < L && std::fabs(dy) < L) {
+        float pes = pos->z - 1.0f;
+        bool vinhaDeCima = antes.z - 1.0f >= topo - 0.05f;
+        if (pes < topo && pos->z + 0.8f > base) {
+            if (vinhaDeCima || pes >= topo - 0.35f) {
+                pos->z = topo + 1.0f;  // fica em cima
+            } else {
+                float ax = antes.x - bloco.x, ay = antes.y - bloco.y;
+                bool ladoX = std::fabs(ax) >= L ||
+                             (std::fabs(ay) < L && std::fabs(dx) > std::fabs(dy));
+                if (ladoX) pos->x = bloco.x + (ax > 0 ? L : -L);
+                else       pos->y = bloco.y + (ay > 0 ? L : -L);
+            }
+        }
+    }
+    antes = *pos;
+}
+
+// roda depois que o jogo move tudo, antes de desenhar
+DECL_HOOKv(WorldProcess) {
+    WorldProcess();
+    if (criado) Colisao();
 }
 
 DECL_HOOKv(RenderEffects) {
@@ -98,7 +117,6 @@ DECL_HOOKv(RenderEffects) {
         Log("bloco criado");
     }
     if (!criado) return;
-    Colisao();
     SetState(1, nullptr);
     SetState(6, (void*)1);
     SetState(8, (void*)1);
@@ -122,12 +140,14 @@ ON_MOD_LOAD() {
     SET_TO(Im3DEnd, aml->GetSym(h, "_Z9RwIm3DEndv"));
     SET_TO(SetState, aml->GetSym(h, "_Z16RwRenderStateSet13RwRenderStatePv"));
     void* render = (void*)aml->GetSym(h, "_Z13RenderEffectsv");
+    void* mundo = (void*)aml->GetSym(h, "_ZN6CWorld7ProcessEv");
 
     if (!FindPlayerPed || !FindPlayerCoors || !Im3DTransform || !Im3DRender ||
-        !Im3DEnd || !SetState || !render) {
+        !Im3DEnd || !SetState || !render || !mundo) {
         Log("simbolo nao encontrado");
         return;
     }
     HOOK(RenderEffects, render);
+    HOOK(WorldProcess, mundo);
     Log("hook OK");
 }
