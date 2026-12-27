@@ -6,7 +6,7 @@
 #include <atomic>
 #include <vector>
 
-MYMOD(net.minebloco.gtasa, MineBloco, 0.6, MineBloco)
+MYMOD(net.minebloco.gtasa, MineBloco, 0.7, MineBloco)
 NEEDGAME(com.rockstargames.gtasa)
 
 struct Vec { float x, y, z; };
@@ -92,6 +92,20 @@ static void Desenhar(const Caixa& c, int tipo, uint8_t alfa) {
     }
 }
 
+static int offVel = -1;  // onde fica a velocidade vertical (descoberto no jogo)
+
+DECL_HOOKv(Gravidade, void* self) {
+    if (offVel >= 0 || self != FindPlayerPed(-1)) { Gravidade(self); return; }
+    float antesG[96];
+    float* mem = (float*)self;
+    for (int i = 0; i < 96; i++) antesG[i] = mem[i];
+    Gravidade(self);
+    for (int i = 0; i < 96; i++) {
+        float d = mem[i] - antesG[i];
+        if (d < -0.0001f && d > -0.1f) { offVel = i; Log("velocidade encontrada"); break; }
+    }
+}
+
 static void Colisao() {
     static Vec antes;
     static bool temAntes = false;
@@ -119,6 +133,8 @@ static void Colisao() {
             if (pes >= topo || pos->z + 0.8f <= base) continue;
             if (antes.z - 1.0f >= topo - 0.05f || pes >= topo - 0.55f) {
                 pos->z = topo + 1.0f;
+                // zera a queda, senao o jogo acumula velocidade e mata o CJ
+                if (offVel >= 0) ((float*)ped)[offVel] = 0.0f;
             } else {
                 float ax = antes.x - mx, ay = antes.y - my;
                 bool ladoX = std::fabs(ax) >= lx ||
@@ -274,6 +290,10 @@ DECL_HOOKv(RenderEffects) {
     if (menu) {  // bloco-guia transparente
         SetState(8, (void*)0);
         int n = Caixas(guia, cx);
+        for (int i = 0; i < n; i++) {  // um pouco maior para nao piscar sobre o bloco
+            cx[i].mn.x -= 0.02f; cx[i].mn.y -= 0.02f; cx[i].mn.z -= 0.02f;
+            cx[i].mx.x += 0.02f; cx[i].mx.y += 0.02f; cx[i].mx.z += 0.02f;
+        }
         for (int i = 0; i < n; i++) Desenhar(cx[i], guia.tipo, 120);
         SetState(8, (void*)1);
         static bool a2 = false;
@@ -300,10 +320,11 @@ ON_MOD_LOAD() {
     SET_TO(tela, aml->GetSym(h, "RsGlobal"));
     void* hud = (void*)aml->GetSym(h, "_ZN4CHud4DrawEv");
     void* toque = (void*)aml->GetSym(h, "_Z14AND_TouchEventiiii");
+    void* grav = (void*)aml->GetSym(h, "_ZN9CPhysical12ApplyGravityEv");
     void* mundo = (void*)aml->GetSym(h, "_ZN6CWorld7ProcessEv");
 
     if (!FindPlayerPed || !FindPlayerCoors || !Im3DTransform || !Im3DRender ||
-        !Im3DEnd || !SetState || !render || !mundo || !DrawRect || !tela || !hud || !toque) {
+        !Im3DEnd || !SetState || !render || !mundo || !DrawRect || !tela || !hud || !toque || !grav) {
         Log("simbolo nao encontrado");
         return;
     }
@@ -311,5 +332,6 @@ ON_MOD_LOAD() {
     HOOK(WorldProcess, mundo);
     HOOK(HudDraw, hud);
     HOOK(Toque, toque);
+    HOOK(Gravidade, grav);
     Log("hook OK");
 }
