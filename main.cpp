@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <vector>
 
 MYMOD(com.minebloco.gtasa, MineBloco, 1.0, voce)
@@ -24,6 +25,11 @@ static RsGlobalT* rs;
 
 static std::vector<Vec> blocos;
 static std::atomic<int> pedido{0};  // 1 = colocar, 2 = apagar
+
+static void Log(const char* texto) {
+    FILE* f = std::fopen("/sdcard/Android/data/com.rockstargames.gtasa/files/minebloco.txt", "a");
+    if (f) { std::fprintf(f, "%s\n", texto); std::fclose(f); }
+}
 
 static void Desenhar(const Vec& c) {
     // cada face: origem, eixo U, eixo V (cubo de 1 metro)
@@ -59,7 +65,10 @@ static void Desenhar(const Vec& c) {
             nv += 4;
         }
     }
-    if (Im3DTransform(v, nv, nullptr, 0)) {
+    static bool avisou = false;
+    bool ok = Im3DTransform(v, nv, nullptr, 0) != nullptr;
+    if (!avisou) { avisou = true; Log(ok ? "desenho OK" : "desenho FALHOU"); }
+    if (ok) {
         Im3DRender(3, idx, ni);
         Im3DEnd();
     }
@@ -67,6 +76,8 @@ static void Desenhar(const Vec& c) {
 
 static void RenderEffects_hook() {
     RenderEffects_orig();
+    static bool rodou = false;
+    if (!rodou) { rodou = true; Log("render OK"); }
     if (!FindPlayerPed(-1)) return;
 
     static int quadros = 0;
@@ -87,6 +98,7 @@ static void RenderEffects_hook() {
                 }
         }
         blocos.push_back(b);
+        Log("bloco criado");
     } else if (p == 2 && !blocos.empty()) {
         blocos.pop_back();
     }
@@ -111,10 +123,11 @@ static void Touch_hook(int acao, int dedo, int x, int y) {
 }
 
 ON_MOD_LOAD() {
+    Log("mod carregado");
     void* h = aml->GetLibHandle("libGTASA.so");
     if (!h) return;
     #define SYM(var, nome) \
-        var = (decltype(var))aml->GetSym(h, nome); if (!var) return;
+        var = (decltype(var))aml->GetSym(h, nome); if (!var) { Log("faltou " nome); return; }
     SYM(FindPlayerPed, "_Z13FindPlayerPedi")
     SYM(FindPlayerCoors, "_Z15FindPlayerCoorsi")
     SYM(FindPlayerHeading, "_Z17FindPlayerHeadingi")
@@ -125,7 +138,8 @@ ON_MOD_LOAD() {
     SYM(rs, "RsGlobal")
     void* render = (void*)aml->GetSym(h, "_Z13RenderEffectsv");
     void* touch = (void*)aml->GetSym(h, "_Z14AND_TouchEventiiii");
-    if (!render || !touch) return;
+    if (!render || !touch) { Log("faltou render ou touch"); return; }
     aml->Hook(render, (void*)RenderEffects_hook, (void**)&RenderEffects_orig);
     aml->Hook(touch, (void*)Touch_hook, (void**)&Touch_orig);
+    Log("hooks OK");
 }
