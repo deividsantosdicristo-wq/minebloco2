@@ -1,145 +1,107 @@
-// MineBloco: blocos estilo Minecraft no GTA SA Android 2.10 (plugin AML)
 #include <mod/amlmod.h>
-#include <atomic>
+#include <mod/logger.h>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
-#include <vector>
 
-MYMOD(com.minebloco.gtasa, MineBloco, 1.0, voce)
+MYMOD(net.minebloco.gtasa, MineBloco, 0.2, MineBloco)
+NEEDGAME(com.rockstargames.gtasa)
 
 struct Vec { float x, y, z; };
 struct Vertex { Vec pos, normal; uint8_t r, g, b, a; float u, v; };
-struct RsGlobalT { const char* nome; int largura, altura; };
 
-static void (*RenderEffects_orig)();
-static void (*Touch_orig)(int, int, int, int);
 static void* (*FindPlayerPed)(int);
-static Vec (*FindPlayerCoors)(int);
-static float (*FindPlayerHeading)(int);
+static Vec   (*FindPlayerCoors)(int);
 static void* (*Im3DTransform)(Vertex*, unsigned, void*, unsigned);
-static int (*Im3DRender)(int, uint16_t*, int);
-static int (*Im3DEnd)();
-static int (*SetState)(int, void*);
-static RsGlobalT* rs;
+static int   (*Im3DRender)(int, uint16_t*, int);
+static int   (*Im3DEnd)();
+static int   (*SetState)(int, void*);
 
-static std::vector<Vec> blocos;
-static std::atomic<int> pedido{0};  // 1 = colocar, 2 = apagar
+static Vec bloco;
+static bool criado = false;
+static int quadros = 0;
 
 static void Log(const char* texto) {
+    logger->Info("%s", texto);
     FILE* f = std::fopen("/sdcard/Android/data/com.rockstargames.gtasa/files/minebloco.txt", "a");
     if (f) { std::fprintf(f, "%s\n", texto); std::fclose(f); }
 }
 
 static void Desenhar(const Vec& c) {
-    // cada face: origem, eixo U, eixo V (cubo de 1 metro)
     static const float F[6][9] = {
-        {0,0,1, 1,0,0, 0,1,0},  // topo
-        {0,0,0, 1,0,0, 0,1,0},  // base
+        {0,0,1, 1,0,0, 0,1,0}, {0,0,0, 1,0,0, 0,1,0},
         {0,0,0, 1,0,0, 0,0,1}, {0,1,0, 1,0,0, 0,0,1},
         {0,0,0, 0,1,0, 0,0,1}, {1,0,0, 0,1,0, 0,0,1}};
-    static Vertex v[6 * 16 * 4];
-    static uint16_t idx[6 * 16 * 6];
+    static Vertex v[384];
+    static uint16_t idx[576];
+    const int q[4][2] = {{0,0},{1,0},{1,1},{0,1}};
+    const int tri[6] = {0,1,2,0,2,3};
     int nv = 0, ni = 0;
-    for (int f = 0; f < 6; f++) {
-        for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) {
-            int tom = ((i * 7 + j * 13 + f * 5) % 5) * 9 - 18;
-            bool grama = f == 0 || (f >= 2 && (j == 3 || (j == 2 && i % 2)));
-            int r = (grama ? 95 : 134) + tom;
-            int g = (grama ? 159 : 96) + tom;
-            int b = (grama ? 53 : 67) + tom;
-            float luz = f == 0 ? 1.0f : f == 1 ? 0.5f : f < 4 ? 0.8f : 0.65f;
-            const int q[4][2] = {{0,0},{1,0},{1,1},{0,1}};
-            for (int k = 0; k < 4; k++) {
-                float s = (i + q[k][0]) / 4.0f, t = (j + q[k][1]) / 4.0f;
-                const float* a = F[f];
-                v[nv + k] = {{c.x - 0.5f + a[0] + a[3]*s + a[6]*t,
-                              c.y - 0.5f + a[1] + a[4]*s + a[7]*t,
-                              c.z - 0.5f + a[2] + a[5]*s + a[8]*t},
-                             {0, 0, 1},
-                             (uint8_t)(r*luz), (uint8_t)(g*luz), (uint8_t)(b*luz), 255,
-                             0, 0};
-            }
-            const int tri[6] = {0,1,2,0,2,3};
-            for (int k = 0; k < 6; k++) idx[ni++] = nv + tri[k];
-            nv += 4;
+    for (int f = 0; f < 6; f++)
+    for (int i = 0; i < 4; i++)
+    for (int j = 0; j < 4; j++) {
+        int tom = ((i * 7 + j * 13 + f * 5) % 5) * 9 - 18;
+        bool grama = f == 0 || (f >= 2 && (j == 3 || (j == 2 && i % 2)));
+        float luz = f == 0 ? 1.0f : f == 1 ? 0.5f : f < 4 ? 0.8f : 0.65f;
+        uint8_t r = (uint8_t)(((grama ? 95 : 134) + tom) * luz);
+        uint8_t g = (uint8_t)(((grama ? 159 : 96) + tom) * luz);
+        uint8_t b = (uint8_t)(((grama ? 53 : 67) + tom) * luz);
+        for (int k = 0; k < 4; k++) {
+            float s = (i + q[k][0]) / 4.0f, t = (j + q[k][1]) / 4.0f;
+            const float* a = F[f];
+            v[nv + k] = {{c.x - 0.5f + a[0] + a[3]*s + a[6]*t,
+                          c.y - 0.5f + a[1] + a[4]*s + a[7]*t,
+                          c.z - 0.5f + a[2] + a[5]*s + a[8]*t},
+                         {0, 0, 1}, r, g, b, 255, 0, 0};
         }
+        for (int k = 0; k < 6; k++) idx[ni++] = nv + tri[k];
+        nv += 4;
     }
-    static bool avisou = false;
-    bool ok = Im3DTransform(v, nv, nullptr, 0) != nullptr;
-    if (!avisou) { avisou = true; Log(ok ? "desenho OK" : "desenho FALHOU"); }
-    if (ok) {
+    if (Im3DTransform(v, nv, nullptr, 0)) {
         Im3DRender(3, idx, ni);
         Im3DEnd();
     }
 }
 
-static void RenderEffects_hook() {
-    RenderEffects_orig();
-    static bool rodou = false;
-    if (!rodou) { rodou = true; Log("render OK"); }
+DECL_HOOKv(RenderEffects) {
+    RenderEffects();
     if (!FindPlayerPed(-1)) return;
-
-    static int quadros = 0;
-    if (++quadros == 300) pedido = 1;  // TESTE: cria um bloco sozinho
-    int p = pedido.exchange(0);
-    if (p == 1 && blocos.size() < 200) {
-        Vec j = FindPlayerCoors(-1);
-        float h = FindPlayerHeading(-1);
-        Vec b = {std::floor(j.x - std::sin(h) * 2) + 0.5f,
-                 std::floor(j.y + std::cos(h) * 2) + 0.5f,
-                 j.z - 0.5f};
-        // se ja tem bloco ali, empilha em cima
-        for (bool ocupado = true; ocupado;) {
-            ocupado = false;
-            for (auto& o : blocos)
-                if (o.x == b.x && o.y == b.y && std::fabs(o.z - b.z) < 0.9f) {
-                    b.z = o.z + 1; ocupado = true;
-                }
-        }
-        blocos.push_back(b);
+    if (!criado && ++quadros > 300) {
+        Vec p = FindPlayerCoors(-1);
+        bloco = {p.x + 2.0f, p.y, p.z - 0.5f};
+        criado = true;
         Log("bloco criado");
-    } else if (p == 2 && !blocos.empty()) {
-        blocos.pop_back();
     }
-
-    SetState(1, nullptr);       // sem textura
-    SetState(6, (void*)1);      // teste de profundidade
-    SetState(8, (void*)1);      // grava profundidade
-    SetState(12, (void*)0);     // opaco
-    SetState(20, (void*)1);     // sem culling
-    for (auto& b : blocos) Desenhar(b);
+    if (!criado) return;
+    SetState(1, nullptr);
+    SetState(6, (void*)1);
+    SetState(8, (void*)1);
+    SetState(12, (void*)0);
+    SetState(20, (void*)1);
+    Desenhar(bloco);
     SetState(20, (void*)2);
     SetState(12, (void*)1);
 }
 
-static void Touch_hook(int acao, int dedo, int x, int y) {
-    if (acao == 2 && rs && y < rs->altura * 0.15f) {
-        float px = (float)x / rs->largura;
-        if (px > 0.35f && px < 0.50f) pedido = 1;
-        else if (px >= 0.50f && px < 0.65f) pedido = 2;
-    }
-    Touch_orig(acao, dedo, x, y);
-}
-
 ON_MOD_LOAD() {
+    logger->SetTag("MineBloco");
     Log("mod carregado");
     void* h = aml->GetLibHandle("libGTASA.so");
-    if (!h) return;
-    #define SYM(var, nome) \
-        var = (decltype(var))aml->GetSym(h, nome); if (!var) { Log("faltou " nome); return; }
-    SYM(FindPlayerPed, "_Z13FindPlayerPedi")
-    SYM(FindPlayerCoors, "_Z15FindPlayerCoorsi")
-    SYM(FindPlayerHeading, "_Z17FindPlayerHeadingi")
-    SYM(Im3DTransform, "_Z15RwIm3DTransformP18RxObjSpace3DVertexjP11RwMatrixTagj")
-    SYM(Im3DRender, "_Z28RwIm3DRenderIndexedPrimitive15RwPrimitiveTypePti")
-    SYM(Im3DEnd, "_Z9RwIm3DEndv")
-    SYM(SetState, "_Z16RwRenderStateSet13RwRenderStatePv")
-    SYM(rs, "RsGlobal")
+    if (!h) { Log("libGTASA nao encontrada"); return; }
+
+    SET_TO(FindPlayerPed, aml->GetSym(h, "_Z13FindPlayerPedi"));
+    SET_TO(FindPlayerCoors, aml->GetSym(h, "_Z15FindPlayerCoorsi"));
+    SET_TO(Im3DTransform, aml->GetSym(h, "_Z15RwIm3DTransformP18RxObjSpace3DVertexjP11RwMatrixTagj"));
+    SET_TO(Im3DRender, aml->GetSym(h, "_Z28RwIm3DRenderIndexedPrimitive15RwPrimitiveTypePti"));
+    SET_TO(Im3DEnd, aml->GetSym(h, "_Z9RwIm3DEndv"));
+    SET_TO(SetState, aml->GetSym(h, "_Z16RwRenderStateSet13RwRenderStatePv"));
     void* render = (void*)aml->GetSym(h, "_Z13RenderEffectsv");
-    void* touch = (void*)aml->GetSym(h, "_Z14AND_TouchEventiiii");
-    if (!render || !touch) { Log("faltou render ou touch"); return; }
-    aml->Hook(render, (void*)RenderEffects_hook, (void**)&RenderEffects_orig);
-    aml->Hook(touch, (void*)Touch_hook, (void**)&Touch_orig);
-    Log("hooks OK");
+
+    if (!FindPlayerPed || !FindPlayerCoors || !Im3DTransform || !Im3DRender ||
+        !Im3DEnd || !SetState || !render) {
+        Log("simbolo nao encontrado");
+        return;
+    }
+    HOOK(RenderEffects, render);
+    Log("hook OK");
 }
