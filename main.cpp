@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <cstdio>
 
-MYMOD(net.minebloco.gtasa, MineBloco, 0.2, MineBloco)
+MYMOD(net.minebloco.gtasa, MineBloco, 0.3, MineBloco)
 NEEDGAME(com.rockstargames.gtasa)
 
 struct Vec { float x, y, z; };
@@ -63,6 +63,31 @@ static void Desenhar(const Vec& c) {
     }
 }
 
+static void Colisao() {
+    char* ped = (char*)FindPlayerPed(-1);
+    char* matriz = *(char**)(ped + 0x18);
+    if (!matriz) return;
+    Vec* pos = (Vec*)(matriz + 0x30);
+    Vec real = FindPlayerCoors(-1);
+    // so mexe se for mesmo o CJ a pe
+    if (std::fabs(pos->x - real.x) > 0.1f || std::fabs(pos->y - real.y) > 0.1f) return;
+
+    float dx = pos->x - bloco.x, dy = pos->y - bloco.y;
+    if (std::fabs(dx) >= 0.8f || std::fabs(dy) >= 0.8f) return;
+
+    float pes = pos->z - 1.0f;
+    float topo = bloco.z + 0.5f, base = bloco.z - 0.5f;
+    if (pes >= topo || pos->z + 0.8f <= base) return;
+
+    if (pes >= topo - 0.35f) {
+        pos->z = topo + 1.0f;  // fica em cima
+    } else if (std::fabs(dx) > std::fabs(dy)) {
+        pos->x = bloco.x + (dx > 0 ? 0.8f : -0.8f);
+    } else {
+        pos->y = bloco.y + (dy > 0 ? 0.8f : -0.8f);
+    }
+}
+
 DECL_HOOKv(RenderEffects) {
     RenderEffects();
     if (!FindPlayerPed(-1)) return;
@@ -73,6 +98,7 @@ DECL_HOOKv(RenderEffects) {
         Log("bloco criado");
     }
     if (!criado) return;
+    Colisao();
     SetState(1, nullptr);
     SetState(6, (void*)1);
     SetState(8, (void*)1);
