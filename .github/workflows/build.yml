@@ -13,4 +13,4 @@ jobs:
         with:
           name: minebloco
           path: libs
-          if-no-files-found: error￼Enter
+          if-no-files-found: error
