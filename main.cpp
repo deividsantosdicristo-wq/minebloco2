@@ -6,7 +6,7 @@
 #include <atomic>
 #include <vector>
 
-MYMOD(net.minebloco.gtasa, MineBloco, 0.5, MineBloco)
+MYMOD(net.minebloco.gtasa, MineBloco, 0.6, MineBloco)
 NEEDGAME(com.rockstargames.gtasa)
 
 struct Vec { float x, y, z; };
@@ -131,7 +131,7 @@ static void Colisao() {
     antes = *pos;
 }
 
-static float Rumo() { return FindPlayerHeading ? FindPlayerHeading(-1) : 0.0f; }
+static float Rumo() { return 0.0f; }  // teste: direcoes fixas
 
 static void TrazerGuia() {
     Vec p = FindPlayerCoors(-1);
@@ -152,7 +152,7 @@ static int NoGuia() {
 static void Executar(int a) {
     int d = (int)std::lround(Rumo() / 1.5708f) & 3;
     int lado = a == 2 ? 1 : a == 4 ? 3 : a == 8 ? 2 : 0;
-    if (a == 1) { menu = !menu; if (menu) TrazerGuia(); }
+    if (a == 1) { Log("1 clicou no menu"); menu = !menu; if (menu) TrazerGuia(); Log("2 guia posicionado"); }
     else if (a == 2 || a == 3 || a == 4 || a == 8) {
         guia.c.x += DX[(d + lado) & 3];
         guia.c.y += DY[(d + lado) & 3];
@@ -226,6 +226,8 @@ DECL_HOOKv(HudDraw) {
     if (!FindPlayerPed(-1)) return;
     Icone(1);
     for (int n = 2; menu && n <= 11; n++) Icone(n);
+    static bool a1 = false;
+    if (menu && !a1) { a1 = true; Log("3 botoes desenhados"); }
 }
 
 DECL_HOOKv(Toque, int tipo, int dedo, int x, int y) {
@@ -274,6 +276,8 @@ DECL_HOOKv(RenderEffects) {
         int n = Caixas(guia, cx);
         for (int i = 0; i < n; i++) Desenhar(cx[i], guia.tipo, 120);
         SetState(8, (void*)1);
+        static bool a2 = false;
+        if (!a2) { a2 = true; Log("4 guia desenhado"); }
     }
     SetState(20, (void*)2);
 }
