@@ -23,7 +23,7 @@ static Chave pose[N];
 static bool temPose[N];
 static char* motoAntes = nullptr;
 // graus X Y Z de cada osso (ajuste em graumao_v2.txt, sem recompilar)
-static float ang[9] = {0, 0, 40,   0, 0, -60,   0, 0, 5};
+static float ang[9] = {0, 0, 40,   0, 0, -90,   0, 0, -10};
 static float inclinacao = 0.30f;  // quanto a frente precisa subir
 static float mistura = 0.0f;
 
